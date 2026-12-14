@@ -1,0 +1,95 @@
+name: X5 v0.9.8 live Windows qualification
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - '.github/workflows/windows-qualification-live-v098.yml'
+      - '.gitattributes'
+      - 'qualification/**'
+      - 'src/**'
+      - 'native/**'
+      - 'tests/**'
+      - 'SHA256SUMS.txt'
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: native
+            arch: x86
+          - kind: native
+            arch: x64
+          - kind: native
+            arch: amd64_arm64
+          - kind: managed
+            arch: x86
+          - kind: managed
+            arch: x64
+    steps:
+      - name: Check out exact triggering commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify original source bytes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $head=(git rev-parse HEAD).Trim()
+          if($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA){throw 'Commit mismatch'}
+          $manifest=Get-Content -LiteralPath 'SHA256SUMS.txt'
+          $seen=@{}
+          foreach($line in $manifest){
+            if($line -notmatch '^([0-9a-f]{64})  ([A-Za-z0-9_./-]+)$'){throw 'Invalid manifest row'}
+            $expected=$Matches[1]; $path=$Matches[2]
+            if($path.StartsWith('/') -or $path -match '(^|/)\.\.(/|$)' -or $seen.ContainsKey($path)){throw 'Invalid manifest path'}
+            $seen[$path]=1
+            $actual=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if($actual -ne $expected){throw "Digest mismatch: $path"}
+          }
+          if($seen.Count -ne 30){throw 'Manifest count mismatch'}
+          "BASELINE_MANIFEST_PASS=30/30; HEAD=$head"
+      - name: Compile native SDK targets
+        if: matrix.kind == 'native'
+        shell: cmd
+        run: call qualification\Build-Native-v098.cmd ${{ matrix.arch }}
+      - name: Execute inert process adapter only
+        if: matrix.kind == 'native' && matrix.arch != 'amd64_arm64'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dest=Join-Path $PWD 'qualification\native-v098-${{ matrix.arch }}'
+          $p=Start-Process -FilePath (Join-Path $dest 'X5InertRuntime-v098.exe') -PassThru
+          if(!$p.WaitForExit(60000)){ $p.Kill(); throw 'Inert adapter deadline exceeded' }
+          if($p.ExitCode -ne 0){throw "Inert adapter exit: $($p.ExitCode)"}
+          'INERT_RUNTIME_PASS; GUI_WORKER=NOT_RUN; PHYSICAL=NOT_RUN'
+      - name: Compile Roslyn and execute offline managed tests only
+        if: matrix.kind == 'managed'
+        shell: powershell
+        run: '& .\qualification\Build-Managed-v094.ps1 -Arch ${{ matrix.arch }} -RunOfflineTests'
+      - name: Retain native qualification artifacts
+        if: matrix.kind == 'native'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: x5-v098-native-${{ matrix.arch }}
+          path: |
+            qualification/native-v098-${{ matrix.arch }}/X5Supervised-v098.exe
+            qualification/native-v098-${{ matrix.arch }}/X5InertRuntime-v098.exe
+            qualification/native-v098-${{ matrix.arch }}/X5SdkAbi.obj
+            qualification/native-v098-${{ matrix.arch }}/X5InertImports.txt
+            qualification/native-v098-${{ matrix.arch }}/Toolchain.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain managed qualification artifacts
+        if: matrix.kind == 'managed'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: x5-v098-managed-${{ matrix.arch }}
+          path: qualification/managed-v094-${{ matrix.arch }}-*/
+          if-no-files-found: error
+          retention-days: 7

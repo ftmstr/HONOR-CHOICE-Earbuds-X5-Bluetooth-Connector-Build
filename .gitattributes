@@ -1,0 +1,2 @@
+# Preserve baseline bytes; do not normalize line endings on Windows checkout.
+* -text
