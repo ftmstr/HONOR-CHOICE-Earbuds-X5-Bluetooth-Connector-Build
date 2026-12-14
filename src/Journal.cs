@@ -84,19 +84,23 @@ namespace X5Compat {
         }
         internal static int Added(int before,int current) { if(before<0||before>3||current<0||current>3)throw new ArgumentException("Profil maskesi"); return current & ~before; }
         internal static int Missing(int before,int current) { if(before<0||before>3||current<0||current>3)throw new ArgumentException("Profil maskesi"); return before & ~current; }
+        // Pure legacy compatibility classifier. Bytes are not trusted ownership.
+        internal static string ClassifyLegacySnapshot(byte[] bytes) {
+            if(bytes==null)return "ABSENT_HOLD";
+            if(bytes.Length==0)return "EMPTY_HOLD";
+            if(bytes.Length>1024)return "INVALID_HOLD";
+            string text;
+            try { text=new UTF8Encoding(false,true).GetString(bytes); }
+            catch(DecoderFallbackException){return "INVALID_HOLD";}
+            Guid g; int before;
+            if(ParseReconnect(text,out g))return "LEGACY_RECONNECT_HOLD";
+            if(ParseRepair(text,out g,out before))return "LEGACY_REPAIR_HOLD";
+            return "LEGACY_UNKNOWN_HOLD";
+        }
         internal static string Inspect(Native.Device d) {
-            if(!Exists(d.Address))return "NO_PENDING";
-            string path=PathFor(d.Address); string s;
-            using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)) { if(f.Length>1024)return "PENDING: Geçersiz kayıt; değiştirilmedi."; using(var reader=new StreamReader(f, new UTF8Encoding(false,true)))s=reader.ReadToEnd(); }
-            Guid g;
-            if(ParseReconnect(s,out g))return AudioProbe.Reconcile(d,g);
-            int before;
-            if(ParseRepair(s,out g,out before)) {
-                d=Native.Refresh(d); if(d.Authenticated==0||AudioProbe.TargetContainer(d.Address)!=g)return "PENDING: Hedef kimliği değişti.";
-                int current=Mask(Native.Services(d));
-                return "PENDING_REPAIR: önce="+before+", şimdi="+current+", eklenen="+Added(before,current)+", kayıp="+Missing(before,current)+". Fark ve audit kaydı tek başına nedensellik kanıtı değildir. Geri alma kararı: BLOCKED_NO_EXCLUSIVE_OWNERSHIP. Otomatik profil devre dışı bırakma ve marker silme yok.";
-            }
-            return "PENDING: Eski/eksik işlem kaydı. İşlem öncesi sahiplik kanıtı yok; otomatik geri alma veya silme yok.\r\n"+Native.Inspect(d);
+            // No trusted native-to-managed handle bridge yet. Do not infer absence,
+            // reopen a path, query a device, or emit a recovery decision.
+            return "BLOCKED_UNQUALIFIED_JOURNAL_READ";
         }
     }
 }

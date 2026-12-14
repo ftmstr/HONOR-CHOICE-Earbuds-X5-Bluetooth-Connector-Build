@@ -69,6 +69,10 @@ namespace X5Compat {
    Check(AuditReview.ValidLine(line,digest));Check(!AuditReview.ValidLine(line+"|EXTRA",digest));Check(!AuditReview.ValidLine(line,new string('0',64)));Check(!AuditReview.ValidLine(line.Replace("PENDING_CREATED","invalid"),digest));
    foreach(string verb in new[]{"pair","repair","recover","reconnect","auto","wasapi","render","capture"})Check(Journal.NeedsNativeFence(verb));
    foreach(string verb in new[]{"scan","radio","inspect","report","reconcile","battery","media",null})Check(!Journal.NeedsNativeFence(verb));
+   Check(Journal.Inspect(Native.Device.New())=="BLOCKED_UNQUALIFIED_JOURNAL_READ");
+   Check(Journal.ClassifyLegacySnapshot(null)=="ABSENT_HOLD" && Journal.ClassifyLegacySnapshot(new byte[0])=="EMPTY_HOLD");
+   Check(Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|RECONNECT|"+id))=="LEGACY_RECONNECT_HOLD" && Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|REPAIR|"+id+"|3|TX=12345678123412341234123456789abc"))=="LEGACY_REPAIR_HOLD");
+   Check(Journal.ClassifyLegacySnapshot(new byte[]{0xff})=="INVALID_HOLD" && Journal.ClassifyLegacySnapshot(new byte[1025])=="INVALID_HOLD" && Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|REPAIR|"+id+"|9"))=="LEGACY_UNKNOWN_HOLD");
    Console.WriteLine(count+" PASS (managed tests; no Windows Bluetooth operations)");
   }
  }
