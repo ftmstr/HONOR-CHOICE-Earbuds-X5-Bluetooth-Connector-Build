@@ -29,7 +29,7 @@ jobs:
             'runtime-lab/tur022/crash_journal.c'='66fde8c04aebb7fa934e977052260b5ca6689308878619d674ee230d34b3f144'
             'runtime-lab/tur023/state_model.c'='10f04d22941c95b1eda74d400c30fe36056f35f05256d7fc4f04f65510393126'
             'runtime-lab/tur025/chain.c'='8c26e556f5c629a5dee83ed9d6faafb8cbf1f038ba0ec5b5716627896d636325'
-            'runtime-lab/tur026/reader.c'='8ad19e8f4006b7e115007ae24bdde041bd4bde89c6dc87c71dcca8a5c29ae184'
+            'runtime-lab/tur026/reader.c'='cf0b97710be69ce9459d4ef7f74d4b93d9d8d74ce0d5d4ecbf8029504def8e52'
             'runtime-lab/tur026/Test-Reader.ps1'='265b754d39c431663c422602f5e112b8242f6f428031c7063c7167699e39bbcd'
             'runtime-lab/tur026/SCOPE.md'='96380eed443ae702c7fde51560ab0d1e2351512ae49202c9086c4f408e36c39e'
           }
