@@ -1,0 +1,86 @@
+name: X5 TUR019 historical Windows runtime qualification
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - '.github/workflows/windows-runtime-tur019.yml'
+      - 'native/tur012/sdk_path_audit.c'
+      - 'native/tur011/sdk_job_fixture.c'
+      - 'native/tur011/sdk_supervisor.c'
+      - 'qualification/Test-PathAudit-v093.ps1'
+permissions:
+  contents: read
+jobs:
+  historical-runtime:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify original fixture bytes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'HEAD mismatch' }
+          $expected=@{
+            'native/tur012/sdk_path_audit.c'='26899265f50d5117341f064d4fca5b8045a3a80b08e6cb3747545ebcd1a1bcea'
+            'qualification/Test-PathAudit-v093.ps1'='6769cfdb6b40c2f63ced5301e710f35e2f233099a65e75db629b34e9a0aef677'
+            'native/tur011/sdk_job_fixture.c'='d720e8945041aee71b85e256125d3165c649fa09f0a9b2473eef6ebf652792bf'
+            'native/tur011/sdk_supervisor.c'='840149066ec864af2f8fdbd695220494e40e5bb922c78a20eff8843fe5e4164a'
+          }
+          foreach($p in $expected.Keys) {
+            if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]) { throw "Fixture mismatch: $p" }
+          }
+          'TUR019_ORIGINAL_FIXTURES_PASS=4/4'
+      - name: Compile historical fixtures with pinned SDK
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" x64 10.0.26100.0
+          if errorlevel 1 exit /b 1
+          if /i not "%WindowsSDKVersion%"=="10.0.26100.0\" exit /b 1
+          cl /nologo /Bv /std:c11 /W4 native\tur012\sdk_path_audit.c /Fo:qualification\PathAudit.obj /Fe:qualification\X5PathAudit-v093.exe /link advapi32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c11 /W4 native\tur011\sdk_job_fixture.c /Fo:qualification\JobFixture.obj /Fe:qualification\X5JobFixture-v092.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c11 /W4 native\tur011\sdk_supervisor.c /Fo:qualification\JobSupervisor.obj /Fe:qualification\X5JobQualification-v092.exe
+          if errorlevel 1 exit /b 1
+          echo TUR019_COMPILE_PASS=3/3
+      - name: Run five original isolated path snapshot cases
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\qualification\Test-PathAudit-v093.ps1
+          if($LASTEXITCODE -ne 3){ throw 'Unexpected final negative-case code' }
+          'TUR019_ACL_SNAPSHOT_PASS=5/5; PRODUCTION_ACL=NOT_RUN'
+      - name: Run original inert Job Object cases
+        if: success()
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\qualification\X5JobQualification-v092.exe
+          if($LASTEXITCODE -ne 0){throw 'Historical job fixture failed'}
+          'TUR019_HISTORICAL_JOB_PASS=2/2; BLUETOOTH=NOT_RUN'
+      - name: Record fixture binary digests
+        if: success()
+        shell: powershell
+        run: |
+          Get-FileHash -Algorithm SHA256 -LiteralPath @('qualification/X5PathAudit-v093.exe','qualification/X5JobFixture-v092.exe','qualification/X5JobQualification-v092.exe') | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 qualification/TUR019-FIXTURE-DIGESTS.json
+      - name: Retain only inert qualification outputs
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur019-historical-runtime
+          path: |
+            qualification/X5PathAudit-v093.exe
+            qualification/X5JobFixture-v092.exe
+            qualification/X5JobQualification-v092.exe
+            qualification/TUR019-FIXTURE-DIGESTS.json
+          if-no-files-found: error
+          retention-days: 7
