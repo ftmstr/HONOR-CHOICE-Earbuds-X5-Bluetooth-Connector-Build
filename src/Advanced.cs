@@ -26,7 +26,7 @@ namespace X5Compat {
         }
         internal static uint EnableVerified(Device d, Guid g, Guid expectedContainer) {
             if(g!=Stereo && g!=HandsFree) throw new InvalidOperationException("Profil izin listesi dışında.");
-            return WithRadio(d,(r,fresh)=>{
+            return WithRadio<uint>(d,(r,fresh)=>{
                 if(fresh.Authenticated==0) throw new InvalidOperationException("Eşleşme kayboldu.");
                 if(ReadServices(r,fresh).Contains(g)) return 0;
                 if(Sdp.Query(fresh.Address,g).State!=Evidence.Present) throw new InvalidOperationException("Canlı SDP doğrulaması yok; değişiklik engellendi.");

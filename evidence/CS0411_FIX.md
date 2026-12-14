@@ -1,0 +1,3 @@
+# Roslyn CS0411 qualification fix
+
+Actual CI run 49363319534: both x86 and x64 managed targets failed at Advanced.cs line 29. The lambda returns zero literals and a uint BluetoothSetServiceState result. Specify WithRadio<uint> explicitly; no pairing, profile, MITM, or policy changes. Original baseline commit 83fee677f937afd09717a66cdb76e10fa6b152b6bd3ed92403852de962d8c8dd and original manifest preserved. New root manifest represents the qualification working source. Old SHA256 9dfed00631e4e19a75395e31d1cbda3dadb2cb1462ad31efaa21dd842a492df5; new SHA256 87b7af1a3abda48cb1026c9bb242843d2cadfd77a54e9578e610abbb6cd1d643. No physical acceptance or version bump. HARD NO-GO.

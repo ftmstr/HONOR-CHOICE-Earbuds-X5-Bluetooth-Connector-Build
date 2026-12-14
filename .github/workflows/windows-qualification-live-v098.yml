@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify original source bytes
+      - name: Verify qualification source bytes
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -53,7 +53,7 @@ jobs:
             if($actual -ne $expected){throw "Digest mismatch: $path"}
           }
           if($seen.Count -ne 30){throw 'Manifest count mismatch'}
-          "BASELINE_MANIFEST_PASS=30/30; HEAD=$head"
+          "QUALIFICATION_MANIFEST_PASS=30/30; HEAD=$head"
       - name: Compile native SDK targets
         if: matrix.kind == 'native'
         shell: cmd
