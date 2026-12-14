@@ -1,0 +1,64 @@
+name: X5 TUR023 state model lab
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - 'runtime-lab/tur023/**'
+      - '.github/workflows/windows-state-model-tur023.yml'
+permissions:
+  contents: read
+jobs:
+  state-model:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify lab source and exact HEAD
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'HEAD mismatch'}
+          $expected=@{
+            'runtime-lab/tur023/SCOPE.md'='b2c442833fb83a1cd00ed7eadc0d5c177aaf95926ccd6dfff7f589fafb2cbaae'
+            'runtime-lab/tur023/state_model.c'='10f04d22941c95b1eda74d400c30fe36056f35f05256d7fc4f04f65510393126'
+          }
+          foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}
+          "TUR023_SOURCE_PASS=2/2; HEAD=$env:GITHUB_SHA"
+      - name: Build isolated fixture with pinned SDK
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} 10.0.26100.0
+          if errorlevel 1 exit /b 1
+          if /i not "%WindowsSDKVersion%"=="10.0.26100.0\" exit /b 1
+          mkdir runtime-lab\tur023\out
+          cl /nologo /Bv /W4 /WX /std:c11 runtime-lab\tur023\state_model.c /Fo:runtime-lab\tur023\out\fixture.obj /Fe:runtime-lab\tur023\out\X5StateModelFixture.exe
+          if errorlevel 1 exit /b 1
+      - name: Run inert state model fixture
+        shell: powershell
+        run: |
+          & .\runtime-lab\tur023\out\X5StateModelFixture.exe
+          if($LASTEXITCODE -ne 0){throw 'State model failed'}
+      - name: Record fixture SHA256
+        shell: powershell
+        run: |
+          Get-FileHash -LiteralPath 'runtime-lab/tur023/out/X5StateModelFixture.exe' -Algorithm SHA256 | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 runtime-lab/tur023/out/SHA256.json
+      - name: Retain inert fixture output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur023-state-model-${{ matrix.arch }}
+          path: |
+            runtime-lab/tur023/out/X5StateModelFixture.exe
+            runtime-lab/tur023/out/SHA256.json
+          retention-days: 7
+          if-no-files-found: error
