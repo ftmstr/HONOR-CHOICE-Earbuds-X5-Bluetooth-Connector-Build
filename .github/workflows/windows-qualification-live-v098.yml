@@ -52,8 +52,8 @@ jobs:
             $actual=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
             if($actual -ne $expected){throw "Digest mismatch: $path"}
           }
-          if($seen.Count -ne 30){throw 'Manifest count mismatch'}
-          "QUALIFICATION_MANIFEST_PASS=30/30; HEAD=$head"
+          if($seen.Count -ne 32){throw 'Manifest count mismatch'}
+          "QUALIFICATION_MANIFEST_PASS=32/32; HEAD=$head"
       - name: Compile native SDK targets
         if: matrix.kind == 'native'
         shell: cmd
@@ -72,6 +72,18 @@ jobs:
         if: matrix.kind == 'managed'
         shell: powershell
         run: '& .\qualification\Build-Managed-v094.ps1 -Arch ${{ matrix.arch }} -RunOfflineTests'
+      - name: Execute isolated ownership and journal qualification
+        if: matrix.kind == 'managed'
+        shell: powershell
+        run: '& .\qualification\Test-Ownership-v020.ps1 -Arch ${{ matrix.arch }}'
+      - name: Retain isolated ownership qualification artifacts
+        if: matrix.kind == 'managed'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur020-ownership-${{ matrix.arch }}
+          path: qualification/runtime-tur020-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain native qualification artifacts
         if: matrix.kind == 'native'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

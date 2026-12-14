@@ -3,6 +3,8 @@ using System.IO;
 using System.Text;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Security.AccessControl;
+using System.Security.Principal;
 namespace X5Compat {
     internal static class Journal {
         // Reuse v03 fence location to prevent bypass on upgrade. No auto deletion for legacy or uncertain mutations.
@@ -28,12 +30,34 @@ namespace X5Compat {
             try { File.GetAttributes(PathFor(address)); return true; }
             catch(FileNotFoundException){return false;} catch(DirectoryNotFoundException){return false;}
         }
+        // Qualification builds must not write/delete legacy production journals.
+        // No observation, ACL snapshot or abandoned mutex authorizes recovery.
+        internal static void RequireQualifiedWrite() {
+            throw new InvalidOperationException("BLOCKED_UNQUALIFIED_TRANSACTION_PATH");
+        }
+        // Isolated fixture primitive only: the caller supplies an already controlled
+        // directory. Exclusive CREATE_NEW, protected file ACL, retained handle and
+        // Flush(true) do not prove safe ancestor traversal or power-loss durability.
+        internal static FileStream OpenNewQualificationRecord(string path,byte[] payload) {
+            if(payload==null||payload.Length==0||payload.Length>1024)throw new ArgumentException("Record bounds");
+            SecurityIdentifier user;
+            using(var identity=WindowsIdentity.GetCurrent())user=identity.User;
+            if(user==null)throw new InvalidOperationException("Journal identity unavailable");
+            var acl=new FileSecurity(); acl.SetOwner(user); acl.SetAccessRuleProtection(true,false);
+            acl.AddAccessRule(new FileSystemAccessRule(user,FileSystemRights.FullControl,AccessControlType.Allow));
+            var rights=FileSystemRights.ReadData|FileSystemRights.WriteData|FileSystemRights.ReadAttributes|FileSystemRights.ReadPermissions|FileSystemRights.Synchronize;
+            var stream=new FileStream(path,FileMode.CreateNew,rights,FileShare.None,4096,FileOptions.WriteThrough,acl);
+            try { stream.Write(payload,0,payload.Length); stream.Flush(true); return stream; }
+            catch { stream.Dispose(); throw; } // Never delete even an incomplete record.
+        }
         internal static void Create(ulong address,string payload) {
+            RequireQualifiedWrite();
             string path=PathFor(address); Directory.CreateDirectory(Path.GetDirectoryName(path));
             using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] b=Encoding.UTF8.GetBytes(payload+"|TX="+Guid.NewGuid().ToString("N")); f.Write(b,0,b.Length); f.Flush(true); }
             Note(address,"PENDING_CREATED");
         }
         internal static void Note(ulong address,string stage) {
+            RequireQualifiedWrite();
             if(String.IsNullOrEmpty(stage)||stage.Length>64||!System.Text.RegularExpressions.Regex.IsMatch(stage,"^[A-Z0-9_]+$"))throw new ArgumentException("Audit stage");
             string path=PathFor(address)+".audit";
             using(var f=new FileStream(path,FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)) {
@@ -44,7 +68,7 @@ namespace X5Compat {
                 f.Write(line,0,line.Length); f.Flush(true);
             }
         }
-        internal static void Complete(ulong address) { Note(address,"VERIFIED_OBSERVED_BEFORE_DELETE"); File.Delete(PathFor(address)); }
+        internal static void Complete(ulong address) { RequireQualifiedWrite(); Note(address,"VERIFIED_OBSERVED_BEFORE_DELETE"); File.Delete(PathFor(address)); }
         internal static string LegacyPayload(string s) {
             if(s==null)return null; int i=s.LastIndexOf("|TX=",StringComparison.Ordinal); if(i<0)return s;
             Guid tx; string value=s.Substring(i+4); if(value.Length!=32||!Guid.TryParseExact(value,"N",out tx)||tx==Guid.Empty)return null; return s.Substring(0,i);
