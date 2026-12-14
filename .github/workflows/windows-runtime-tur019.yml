@@ -59,6 +59,7 @@ jobs:
           & .\qualification\Test-PathAudit-v093.ps1
           if($LASTEXITCODE -ne 3){ throw 'Unexpected final negative-case code' }
           'TUR019_ACL_SNAPSHOT_PASS=5/5; PRODUCTION_ACL=NOT_RUN'
+          exit 0 # Expected final fixture code 3 was asserted above; wrapper success.
       - name: Run original inert Job Object cases
         if: success()
         shell: powershell
