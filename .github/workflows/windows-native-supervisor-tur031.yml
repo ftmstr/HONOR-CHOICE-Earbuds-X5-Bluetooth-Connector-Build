@@ -1,0 +1,104 @@
+name: X5 TUR031 native supervisor lab
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - 'runtime-lab/tur031/**'
+      - '.github/workflows/windows-native-supervisor-tur031.yml'
+permissions:
+  contents: read
+jobs:
+  native-supervisor:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify lab source and exact HEAD
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'HEAD mismatch'}
+          $expected=@{
+            'runtime-lab/tur022/crash_journal.c'='66fde8c04aebb7fa934e977052260b5ca6689308878619d674ee230d34b3f144'
+            'runtime-lab/tur023/state_model.c'='10f04d22941c95b1eda74d400c30fe36056f35f05256d7fc4f04f65510393126'
+            'runtime-lab/tur025/chain.c'='8c26e556f5c629a5dee83ed9d6faafb8cbf1f038ba0ec5b5716627896d636325'
+            'runtime-lab/tur026/reader.c'='cf0b97710be69ce9459d4ef7f74d4b93d9d8d74ce0d5d4ecbf8029504def8e52'
+            'src/Journal.cs'='489bcf86bfffd10ceadb4af0465e9eb88750b1be4f41466ec145e1281aee6009'
+            'SHA256SUMS.txt'='4bf9d6e07eddee4bd8378f9c8c321577de0ab4dbecdf1d38c28e466bcf7a73fc'
+            'runtime-lab/tur027/bridge.c'='599a8d595905c10d0543e2234d21feb5bdbf72ce5742dc35a43443bf877ff5a5'
+            'runtime-lab/tur027/BridgeFixture.cs'='e34aecf15114748c2e0b0842c1cb7dbfaf112666248e6da776cfec4598de5df0'
+            'runtime-lab/tur027/Test-Bridge.ps1'='5bd562420ea951b9801927bb6b009572df4fc70cb7e2a3e82e37999cb5b2483b'
+            'runtime-lab/tur027/SCOPE.md'='8ab6a570770e1602bbb76c6ad33c6079aac3e76d376770d3b3664a04cae430b4'
+            'runtime-lab/tur030/SupervisorFixture.cs'='66ca2251b436401516067094f6052ce53d3f2b05cbdd66256e489466ec78e8a7'
+            'runtime-lab/tur031/NativeSupervisorFixture.cs'='29903457ee27adad8bb354d76b7657358dd08db2320334d1b3674c6a6093e239'
+            'runtime-lab/tur031/Test-NativeSupervisor.ps1'='7769b1c7b72fee1609bfaecca8d7b8f876cdff9c3940a1119c3add7f1d0ab5a8'
+            'runtime-lab/tur031/SCOPE.md'='a0c3ba53f79daae08cfa78dd0f97426a8bdac025cd7a84ba4f9a170eb4817819'
+          }
+          foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}
+          $seen=@{}
+          foreach($line in Get-Content -LiteralPath 'SHA256SUMS.txt'){
+            if($line -notmatch '^([0-9a-f]{64})  ([A-Za-z0-9_./-]+)$'){throw 'Invalid manifest'}
+            $hash=$Matches[1];$path=$Matches[2]
+            if($path.StartsWith('/') -or $path -match '(^|/)\.\.(/|$)' -or $seen.ContainsKey($path)){throw 'Invalid manifest path'}
+            $seen[$path]=1
+            if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash){throw "Manifest mismatch: $path"}
+          }
+          if($seen.Count -ne 32){throw 'Manifest count'}
+          "TUR031_SOURCE_PASS=14/14; PRODUCTION_MANIFEST_PASS=32/32; HEAD=$env:GITHUB_SHA"
+      - name: Build isolated fixture with pinned SDK
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} 10.0.26100.0
+          if errorlevel 1 exit /b 1
+          if /i not "%WindowsSDKVersion%"=="10.0.26100.0\" exit /b 1
+          mkdir runtime-lab\tur031\out
+          cl /nologo /Bv /W4 /WX /std:c11 runtime-lab\tur027\bridge.c /Fo:runtime-lab\tur031\out\fixture.obj /Fe:runtime-lab\tur031\out\X5NativeBridgeFixture.exe /link bcrypt.lib ntdll.lib advapi32.lib
+          if errorlevel 1 exit /b 1
+      - name: Compile actual managed legacy classifier and bridge fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=@(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath)
+          if($LASTEXITCODE -ne 0 -or $vs.Count -ne 1 -or !$vs[0]){throw 'VS absent'}
+          $csc=Join-Path $vs[0] 'MSBuild\Current\Bin\Roslyn\csc.exe'
+          $ref=Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+          $refs=@('mscorlib','System','System.Core','System.Drawing','System.Windows.Forms') | ForEach-Object { '/r:'+(Join-Path $ref ($_+'.dll')) }
+          $src=@(Get-ChildItem -LiteralPath 'src' -Filter '*.cs' -File | Sort-Object Name | ForEach-Object FullName)
+          if($src.Count -ne 16){throw 'Unexpected source set'}
+          $policy=(Resolve-Path 'src/RepairPolicy.csv').Path
+          & $csc /nologo /nostdlib+ /codepage:65001 /deterministic+ /warn:4 /warnaserror+ '/platform:${{ matrix.arch }}' /target:exe /main:X5Compat.NativeSupervisorFixture ('/resource:'+$policy+',X5.RepairPolicy.csv') @refs '/out:runtime-lab/tur031/out/X5NativeSupervisorFixture.exe' @src 'runtime-lab/tur027/BridgeFixture.cs' 'runtime-lab/tur031/NativeSupervisorFixture.cs'
+          if($LASTEXITCODE -ne 0){throw 'Roslyn failed'}
+      - name: Run isolated native supervisor
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $lines=@(& powershell.exe -NoProfile -File .\runtime-lab\tur031\Test-NativeSupervisor.ps1)
+          if($LASTEXITCODE -ne 0 -or $lines.Count -ne 8 -or $lines[-1] -ne 'TUR031_RUNTIME_PASS=7/7; FIXTURE_ONLY; PRODUCTION_AUTHORIZATION=BLOCKED; BLUETOOTH=NOT_RUN'){throw 'Native supervisor qualification failed'}
+          $lines | Tee-Object -FilePath runtime-lab/tur031/out/runtime.txt
+      - name: Record fixture SHA256
+        shell: powershell
+        run: |
+          Get-ChildItem -LiteralPath 'runtime-lab/tur031/out' -Filter '*.exe' | Get-FileHash -Algorithm SHA256 | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 runtime-lab/tur031/out/SHA256.json
+      - name: Retain inert fixture output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur031-native-supervisor-${{ matrix.arch }}
+          path: |
+            runtime-lab/tur031/out/X5NativeBridgeFixture.exe
+            runtime-lab/tur031/out/X5NativeSupervisorFixture.exe
+            runtime-lab/tur031/out/runtime.txt
+            runtime-lab/tur031/out/SHA256.json
+          retention-days: 7
+          if-no-files-found: error
