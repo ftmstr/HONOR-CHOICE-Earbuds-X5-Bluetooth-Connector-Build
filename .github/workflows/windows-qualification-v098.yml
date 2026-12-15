@@ -1,0 +1,53 @@
+name: X5 v0.9.8 build and inert runtime qualification
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64, amd64_arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discover Visual Studio and compile pinned SDK targets
+        shell: cmd
+        run: call qualification\Build-Native-v098.cmd ${{ matrix.arch }}
+      - name: Execute inert adapter only (never the GUI or Bluetooth worker)
+        if: matrix.arch != 'amd64_arm64'
+        shell: powershell
+        run: |
+          $dest=Join-Path $PWD 'qualification\native-v098-${{ matrix.arch }}'
+          $p=Start-Process -FilePath (Join-Path $dest 'X5InertRuntime-v098.exe') -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Inert adapter deadline exceeded' }
+          if ($p.ExitCode -ne 0) { throw "Inert adapter failed: $($p.ExitCode)" }
+          'INERT_RUNTIME_PASS; PHYSICAL=NOT_RUN'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x5-v098-sdk-lab-${{ matrix.arch }}
+          path: |
+            qualification/native-v098-${{ matrix.arch }}/X5Supervised-v098.exe
+            qualification/native-v098-${{ matrix.arch }}/X5InertRuntime-v098.exe
+            qualification/native-v098-${{ matrix.arch }}/X5SdkAbi.obj
+            qualification/native-v098-${{ matrix.arch }}/X5InertImports.txt
+            qualification/native-v098-${{ matrix.arch }}/Toolchain.txt
+          if-no-files-found: error
+  managed:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roslyn build and offline managed tests
+        shell: powershell
+        run: '& .\qualification\Build-Managed-v094.ps1 -Arch ${{ matrix.arch }} -RunOfflineTests'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x5-v098-managed-lab-${{ matrix.arch }}
+          path: qualification/managed-v094-${{ matrix.arch }}-*/
+          if-no-files-found: error

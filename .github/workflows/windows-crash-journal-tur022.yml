@@ -1,0 +1,63 @@
+name: X5 TUR022 crash journal lab
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - 'runtime-lab/tur022/**'
+      - '.github/workflows/windows-crash-journal-tur022.yml'
+permissions:
+  contents: read
+jobs:
+  crash-journal:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify lab source and exact HEAD
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'HEAD mismatch'}
+          $expected=@{
+            'runtime-lab/tur022/SCOPE.md'='f371f188209698bca80652e2730fc873a5897d72b4ad6e9acc3c5bfd9a0d5997'
+            'runtime-lab/tur022/Test-CrashJournal.ps1'='2451ef0dd72a89b6c5f3c95868d5d17889448bd2146ab5019fd48d30c754df9b'
+            'runtime-lab/tur022/crash_journal.c'='66fde8c04aebb7fa934e977052260b5ca6689308878619d674ee230d34b3f144'
+          }
+          foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}
+          "TUR022_SOURCE_PASS=3/3; HEAD=$env:GITHUB_SHA"
+      - name: Build isolated fixture with pinned SDK
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} 10.0.26100.0
+          if errorlevel 1 exit /b 1
+          if /i not "%WindowsSDKVersion%"=="10.0.26100.0\" exit /b 1
+          mkdir runtime-lab\tur022\out
+          cl /nologo /Bv /W4 /WX /std:c11 runtime-lab\tur022\crash_journal.c /Fo:runtime-lab\tur022\out\fixture.obj /Fe:runtime-lab\tur022\out\X5CrashJournalFixture.exe /link ntdll.lib advapi32.lib
+          if errorlevel 1 exit /b 1
+      - name: Run inert crash journal fixture
+        shell: powershell
+        run: '& .\runtime-lab\tur022\Test-CrashJournal.ps1'
+      - name: Record fixture SHA256
+        shell: powershell
+        run: |
+          Get-FileHash -LiteralPath 'runtime-lab/tur022/out/X5CrashJournalFixture.exe' -Algorithm SHA256 | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 runtime-lab/tur022/out/SHA256.json
+      - name: Retain inert fixture output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur022-crash-journal-${{ matrix.arch }}
+          path: |
+            runtime-lab/tur022/out/X5CrashJournalFixture.exe
+            runtime-lab/tur022/out/SHA256.json
+          retention-days: 7
+          if-no-files-found: error

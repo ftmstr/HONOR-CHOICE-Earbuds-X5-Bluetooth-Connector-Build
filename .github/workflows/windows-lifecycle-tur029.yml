@@ -1,0 +1,77 @@
+name: X5 TUR029 managed lifecycle lab
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - 'runtime-lab/tur029/**'
+      - '.github/workflows/windows-lifecycle-tur029.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify lab source and exact HEAD
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'HEAD mismatch'}
+          $expected=@{
+            'SHA256SUMS.txt'='4bf9d6e07eddee4bd8378f9c8c321577de0ab4dbecdf1d38c28e466bcf7a73fc'
+            'runtime-lab/tur028/BoundaryFixture.cs'='458c3330c9fe26c15f5f9e25b0b95b3575bee2027366aed7f32dc2cd43df229a'
+            'runtime-lab/tur029/LifecycleFixture.cs'='4c71e6d306c357f3aefd98561475c8f3e16e13233a1adbd582cd1c3a3efd9845'
+            'runtime-lab/tur029/SCOPE.md'='88f3c056cc22cd40dd9aa81eb5550fd90462ada79bfd24baf3ed03bfbe0b8e28'
+          }
+          foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}
+          $seen=@{}
+          foreach($line in Get-Content -LiteralPath 'SHA256SUMS.txt'){
+            if($line -notmatch '^([0-9a-f]{64})  ([A-Za-z0-9_./-]+)$'){throw 'Invalid manifest'}
+            $hash=$Matches[1];$path=$Matches[2]
+            if($path.StartsWith('/') -or $path -match '(^|/)\.\.(/|$)' -or $seen.ContainsKey($path)){throw 'Invalid manifest path'}
+            $seen[$path]=1
+            if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash){throw "Manifest mismatch: $path"}
+          }
+          if($seen.Count -ne 32){throw 'Manifest count'}
+          "TUR029_SOURCE_PASS=4/4; PRODUCTION_MANIFEST_PASS=32/32; HEAD=$env:GITHUB_SHA"
+      - name: Compile isolated managed lifecycle fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs=@(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath)
+          if($LASTEXITCODE -ne 0 -or $vs.Count -ne 1 -or !$vs[0]){throw 'VS absent'}
+          $csc=Join-Path $vs[0] 'MSBuild\Current\Bin\Roslyn\csc.exe'
+          $ref=Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+          $refs=@('mscorlib','System','System.Core') | ForEach-Object { '/r:'+(Join-Path $ref ($_+'.dll')) }
+          New-Item -ItemType Directory -Path 'runtime-lab/tur029/out' | Out-Null
+          & $csc /nologo /nostdlib+ /codepage:65001 /deterministic+ /warn:4 /warnaserror+ '/platform:${{ matrix.arch }}' /target:exe /main:X5Compat.LifecycleFixture @refs '/out:runtime-lab/tur029/out/X5LifecycleFixture.exe' 'runtime-lab/tur029/LifecycleFixture.cs'
+          if($LASTEXITCODE -ne 0){throw 'Roslyn failed'}
+      - name: Run fixed own-child lifecycle cases
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\runtime-lab\tur029\out\X5LifecycleFixture.exe | Tee-Object -FilePath 'runtime-lab/tur029/out/RUNTIME.txt'
+          if($LASTEXITCODE -ne 0){throw 'Lifecycle fixture failed'}
+      - name: Record fixture SHA256
+        shell: powershell
+        run: |
+          Get-ChildItem -LiteralPath 'runtime-lab/tur029/out' -Filter '*.exe' | Get-FileHash -Algorithm SHA256 | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 runtime-lab/tur029/out/SHA256.json
+      - name: Retain inert fixture output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur029-lifecycle-${{ matrix.arch }}
+          path: |
+            runtime-lab/tur029/out/X5LifecycleFixture.exe
+            runtime-lab/tur029/out/SHA256.json
+            runtime-lab/tur029/out/RUNTIME.txt
+          retention-days: 7
+          if-no-files-found: error

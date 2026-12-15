@@ -1,0 +1,80 @@
+name: X5 TUR025 chain lab
+on:
+  push:
+    branches:
+      - codex/x5-v098-qualification
+    paths:
+      - 'runtime-lab/tur025/**'
+      - '.github/workflows/windows-chain-tur025.yml'
+permissions:
+  contents: read
+jobs:
+  chain:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify lab source and exact HEAD
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA){throw 'HEAD mismatch'}
+          $expected=@{
+            'runtime-lab/tur023/state_model.c'='10f04d22941c95b1eda74d400c30fe36056f35f05256d7fc4f04f65510393126'
+            'runtime-lab/tur025/SCOPE.md'='b4edd1dd560b68350addb5dd5327bbbc9fd077d50ee71b6a117a00ba32d5117d'
+            'runtime-lab/tur024/serialization.c'='b8908b48092d71ffa6fc9aa72c6669a7bad926d00d1c9e17814507912505672d'
+            'runtime-lab/tur025/chain.c'='8c26e556f5c629a5dee83ed9d6faafb8cbf1f038ba0ec5b5716627896d636325'
+          }
+          foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}
+          "TUR025_SOURCE_PASS=4/4; HEAD=$env:GITHUB_SHA"
+      - name: Build isolated fixture with pinned SDK
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} 10.0.26100.0
+          if errorlevel 1 exit /b 1
+          if /i not "%WindowsSDKVersion%"=="10.0.26100.0\" exit /b 1
+          mkdir runtime-lab\tur025\out
+          cl /nologo /Bv /W4 /WX /std:c11 runtime-lab\tur025\chain.c /Fo:runtime-lab\tur025\out\fixture.obj /Fe:runtime-lab\tur025\out\X5ChainFixture.exe /link bcrypt.lib
+          if errorlevel 1 exit /b 1
+      - name: Run inert chain fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=(Resolve-Path -LiteralPath 'runtime-lab/tur025/out/X5ChainFixture.exe').Path
+          $dest=Split-Path -Parent $exe
+          $work=Join-Path $env:RUNNER_TEMP ('X5-TUR025-'+[guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+          Push-Location -LiteralPath $work
+          try {
+            & $exe
+            if($LASTEXITCODE -ne 0){throw 'Serialization failed'}
+            & $exe inspect
+            if($LASTEXITCODE -ne 0){throw 'Fresh process failed'}
+            if((Get-Item -LiteralPath 'chain.bin').Length -ne 104 -or (Get-FileHash -LiteralPath 'chain.bin' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '28cf29bd41865aa37640f92a9df2d57024134991358508eab09a951c88dff72c'){throw 'Canonical byte mismatch'}
+            Copy-Item -LiteralPath 'chain.bin' -Destination $dest
+            'TUR025_GOLDEN_BYTES_PASS=104/104'
+          } finally {Pop-Location}
+      - name: Record fixture SHA256
+        shell: powershell
+        run: |
+          Get-FileHash -LiteralPath 'runtime-lab/tur025/out/X5ChainFixture.exe' -Algorithm SHA256 | Select-Object Algorithm,Hash,@{n='Name';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content -Encoding UTF8 runtime-lab/tur025/out/SHA256.json
+      - name: Retain inert fixture output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: x5-tur025-chain-${{ matrix.arch }}
+          path: |
+            runtime-lab/tur025/out/X5ChainFixture.exe
+            runtime-lab/tur025/out/SHA256.json
+            runtime-lab/tur025/out/chain.bin
+          retention-days: 7
+          if-no-files-found: error
