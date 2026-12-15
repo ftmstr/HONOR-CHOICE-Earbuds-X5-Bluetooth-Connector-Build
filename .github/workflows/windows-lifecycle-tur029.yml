@@ -28,7 +28,7 @@ jobs:
           $expected=@{
             'SHA256SUMS.txt'='4bf9d6e07eddee4bd8378f9c8c321577de0ab4dbecdf1d38c28e466bcf7a73fc'
             'runtime-lab/tur028/BoundaryFixture.cs'='458c3330c9fe26c15f5f9e25b0b95b3575bee2027366aed7f32dc2cd43df229a'
-            'runtime-lab/tur029/LifecycleFixture.cs'='8feeafdc3e7ef8ba9d0b4091f3f5d74d195f66949034f355c30313c1f5ca05fb'
+            'runtime-lab/tur029/LifecycleFixture.cs'='4c71e6d306c357f3aefd98561475c8f3e16e13233a1adbd582cd1c3a3efd9845'
             'runtime-lab/tur029/SCOPE.md'='88f3c056cc22cd40dd9aa81eb5550fd90462ada79bfd24baf3ed03bfbe0b8e28'
           }
           foreach($p in $expected.Keys){if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$p]){throw "Source mismatch: $p"}}

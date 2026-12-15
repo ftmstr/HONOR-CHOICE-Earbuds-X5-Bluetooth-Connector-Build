@@ -86,7 +86,7 @@ namespace X5Compat {
                 // PROC_THREAD_ATTRIBUTE_JOB_LIST: creation-time membership, no create-then-assign fallback.
                 Require(UpdateProcThreadAttribute(attrs,0,new UIntPtr(0x0002000d),slot,new UIntPtr((uint)IntPtr.Size),IntPtr.Zero,IntPtr.Zero),"job attribute");
                 var si=new StartupEx(); si.Start.cb=Size(typeof(StartupEx)); si.Attr=attrs;
-                string child=mode=="close"?"timeout":mode;
+                string child=mode;
                 var command=new StringBuilder("\""+file+"\" child-"+child);
                 Require(CreateProcessW(file,command,IntPtr.Zero,IntPtr.Zero,false,CREATE_SUSPENDED|EXTENDED_STARTUPINFO_PRESENT,IntPtr.Zero,AppDomain.CurrentDomain.BaseDirectory,ref si,out pi),"create fixed child");
                 bool member; Require(IsProcessInJob(pi.Process,job,out member)&&member,"membership before resume");
@@ -104,7 +104,10 @@ namespace X5Compat {
                 } else {
                     Require(WaitForSingleObject(pi.Process,100)==WAIT_TIMEOUT,"child alive before close");
                     Require(CloseHandle(job),"close last job handle"); job=IntPtr.Zero;
-                    Require(Exited(pi.Process)!=0,"kill-on-close retained process wait");
+                    uint closeCode=Exited(pi.Process);
+                    // Natural completion of the dedicated close fixture uses sentinel 73.
+                    Require(closeCode!=73&&closeCode!=259,"kill-on-close retained process wait and non-natural exit");
+                    Console.WriteLine("CLOSE_EXIT="+closeCode);
                 }
                 Console.WriteLine("PASS "+mode.ToUpperInvariant());
             } finally {
@@ -121,6 +124,7 @@ namespace X5Compat {
             bool member; if(!IsProcessInJob(GetCurrentProcess(),IntPtr.Zero,out member)||!member)return 2;
             if(mode=="child-normal")return 0;
             if(mode=="child-timeout"){Thread.Sleep(15000);return 0;}
+            if(mode=="child-close"){Thread.Sleep(15000);return 73;}
             if(mode=="child-leaf")return 77;
             if(mode!="child-limit")return 2;
             try {
