@@ -50,7 +50,7 @@ jobs:
           $vs=@(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath)
           if($LASTEXITCODE -ne 0 -or $vs.Count -ne 1 -or !$vs[0]){throw 'VS absent'}
           $csc=Join-Path $vs[0] 'MSBuild\Current\Bin\Roslyn\csc.exe'
-          $ref=Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\v4.8'
+          $ref=Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
           $refs=@('mscorlib','System','System.Core') | ForEach-Object { '/r:'+(Join-Path $ref ($_+'.dll')) }
           New-Item -ItemType Directory -Path 'runtime-lab/tur029/out' | Out-Null
           & $csc /nologo /nostdlib+ /codepage:65001 /deterministic+ /warn:4 /warnaserror+ '/platform:${{ matrix.arch }}' /target:exe /main:X5Compat.LifecycleFixture @refs '/out:runtime-lab/tur029/out/X5LifecycleFixture.exe' 'runtime-lab/tur029/LifecycleFixture.cs'
