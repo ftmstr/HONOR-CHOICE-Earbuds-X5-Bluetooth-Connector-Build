@@ -118,7 +118,9 @@ namespace X5Compat {
         internal static bool NeedsTarget(string s) { return s!="scan"&&s!="radio"; }
         // Explicit conservative gate until atomic production path/ownership is proven.
         internal static void RequireQualifiedOperation(string verb) {
-            if(Journal.NeedsNativeFence(verb)||verb=="reconcile")
+            // Explicit diagnostic allowlist: newly added or unknown verbs remain blocked.
+            if(Journal.NeedsNativeFence(verb)||verb=="reconcile"||
+               !(verb=="scan"||verb=="radio"||verb=="inspect"||verb=="report"||verb=="battery"||verb=="media"))
                 throw new InvalidOperationException("BLOCKED_UNQUALIFIED_TRANSACTION_PATH");
         }
         [STAThread] static int Main(string[] args) {

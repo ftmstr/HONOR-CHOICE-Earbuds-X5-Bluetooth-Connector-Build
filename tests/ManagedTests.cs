@@ -73,6 +73,13 @@ namespace X5Compat {
    Check(Journal.ClassifyLegacySnapshot(null)=="ABSENT_HOLD" && Journal.ClassifyLegacySnapshot(new byte[0])=="EMPTY_HOLD");
    Check(Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|RECONNECT|"+id))=="LEGACY_RECONNECT_HOLD" && Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|REPAIR|"+id+"|3|TX=12345678123412341234123456789abc"))=="LEGACY_REPAIR_HOLD");
    Check(Journal.ClassifyLegacySnapshot(new byte[]{0xff})=="INVALID_HOLD" && Journal.ClassifyLegacySnapshot(new byte[1025])=="INVALID_HOLD" && Journal.ClassifyLegacySnapshot(System.Text.Encoding.UTF8.GetBytes("X5V04|REPAIR|"+id+"|9"))=="LEGACY_UNKNOWN_HOLD");
+   // Closed-world command admission: pure policy check, no worker launch.
+   bool allDenied=true;
+   foreach(string verb in new[]{null,"","future-diagnostic","SCAN","scan ","pair","repair","recover","reconnect","reconcile","auto","wasapi","render","capture"}){
+    bool denied=false;try{Worker.RequireQualifiedOperation(verb);}catch(InvalidOperationException e){denied=e.Message=="BLOCKED_UNQUALIFIED_TRANSACTION_PATH";}allDenied &= denied;
+   }
+   foreach(string verb in new[]{"scan","radio","inspect","report","battery","media"})Worker.RequireQualifiedOperation(verb);
+   Check(allDenied);
    Console.WriteLine(count+" PASS (managed tests; no Windows Bluetooth operations)");
   }
  }
